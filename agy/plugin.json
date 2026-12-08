@@ -1,0 +1,7 @@
+{
+  "name": "dsh-quick-launcher",
+  "displayName": "Quick Launcher",
+  "version": "0.4.0",
+  "description": "Quick launcher beside the composer for prompt snippets and skills.",
+  "logo": "assets/logo.svg"
+}

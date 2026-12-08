@@ -57,3 +57,16 @@ Rows render in config order. A command can appear multiple times with different 
 5. Pin a prompt, delete its source file outside the app, then reopen the launcher. Confirm the missing prompt is hidden without an error; the other entries remain usable. Settings should show the missing selection with a Remove action. Restore the file and reopen to confirm it reappears. If a file is deleted after opening but before clicking, the row should disappear with a non-error notice.
 
 Manual checks against the running desktop app covered the 320px and dark-theme layouts, prompt insertion with a live reference chip, the unavailable-skill row and the Save → launcher hot update. The Host file service and its path-traversal guards are covered by a scripted smoke test (`node --input-type=module` driving the exported `QuickLauncherFiles` prototype with a stubbed root). The plugin has no automated UI test suite; the session-scoped skill Remote also cannot enumerate model-only (`userInvocable: false`) skills by design.
+
+## Antigravity (`custom-agy`) support
+
+The `agy/` directory packages an Antigravity Sidecar plugin (`plugin.json` + `sidecars/quick-launcher/`) for environments with `DevToolsActivePort` enabled:
+
+- **Composer `⌘` pill**: injected via CDP next to the model selector (`[data-testid="model-selector-trigger"]`), supporting **Prompt snippets** and **Skills** insertion into the composer without auto-sending (slash commands are intentionally omitted).
+- **Sidecar `aux_pane` UI**: manage `promptDir`, create/edit/delete `*.md` prompt files, select & reorder pinned prompts and discovered skills, and save live to `config.json`.
+
+To enable in Antigravity:
+
+```bash
+ln -s /path/to/dsh-quick-launcher/agy ~/.gemini/config/plugins/dsh-quick-launcher
+```

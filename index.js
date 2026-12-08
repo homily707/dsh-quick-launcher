@@ -1,8 +1,15 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import {
+  listPromptFiles,
+  PromptFileError,
+  readPromptFile,
+  removePromptFile,
+  resolvePromptDir as resolvePromptDirBase,
+  writePromptFile,
+} from './lib/prompt-files.js'
 
 /**
  * Host half of dsh-quick-launcher.
@@ -81,14 +88,6 @@ export const Config = Schema.object({
 /** Versioned marker descriptor key the Gateway's source-mode discovery reads. */
 const REMOTE_METHODS_KEY = '@deepseek-ai/dsh-typert-protocol/remote-methods'
 
-/** A prompt file name must be a single plain path segment. */
-function assertFileName(name) {
-  if (typeof name !== 'string' || name === '' || name === '.' || name === '..'
-    || /[\\/]/.test(name) || /[\r\n\0]/.test(name)) {
-    throw new RemoteError('quickLauncher/invalid-name', `invalid prompt file name: ${JSON.stringify(String(name))}`, {})
-  }
-}
-
 /** Read the current snapshot out of a volatile (or plain) config reference. */
 function configSnapshot(config) {
   if (config !== null && typeof config === 'object' && typeof config.get === 'function') {
@@ -99,20 +98,16 @@ function configSnapshot(config) {
 
 /** Resolve the prompt directory: configured absolute path or the profile default. */
 function resolvePromptDir(configured, profileDir) {
-  const trimmed = String(configured ?? '').trim()
-  if (trimmed === '') {
-    const base = profileDir ?? path.join(homedir(), '.dsh', 'profiles', 'default')
-    return path.join(base, 'data', 'quick-launcher', 'prompts')
-  }
-  const expanded = trimmed === '~' || trimmed.startsWith('~/')
-    ? path.join(homedir(), trimmed.slice(1))
-    : trimmed
-  return path.resolve(expanded)
+  const base = profileDir ?? path.join(homedir(), '.dsh', 'profiles', 'default')
+  return resolvePromptDirBase(configured, path.join(base, 'data', 'quick-launcher', 'prompts'))
 }
 
-/** Fold a filesystem error into a Remote failure that carries its reason. */
-function fileError(error) {
+/** Fold a prompt file error into a RemoteError. */
+function toRemoteError(error) {
   if (error instanceof RemoteError) return error
+  if (error instanceof PromptFileError) {
+    return new RemoteError(error.code, error.message, error.details)
+  }
   if (error?.code === 'ENOENT') {
     return new RemoteError('quickLauncher/file-not-found', 'prompt file not found', { code: 'ENOENT' })
   }
@@ -142,56 +137,37 @@ class QuickLauncherFiles extends TypertRemoteService {
 
   /** Every `*.md` file in the prompt directory, plus the resolved root path. */
   async list() {
-    const root = this.root()
-    let entries
     try {
-      entries = await readdir(root, { withFileTypes: true })
+      return await listPromptFiles(this.root())
     } catch (error) {
-      if (error?.code === 'ENOENT') return { root, files: [] }
-      throw fileError(error)
+      throw toRemoteError(error)
     }
-    const files = entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-      .map((entry) => ({ name: entry.name }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-    return { root, files }
   }
 
   /** Read one prompt file's text. */
   async readFile(name) {
-    assertFileName(name)
     try {
-      return { name, text: await readFile(path.join(this.root(), name), 'utf8') }
+      return await readPromptFile(this.root(), name)
     } catch (error) {
-      throw fileError(error)
+      throw toRemoteError(error)
     }
   }
 
   /** Create or overwrite one prompt file; creates the directory when missing. */
   async writeFile(name, text) {
-    assertFileName(name)
-    if (typeof text !== 'string') {
-      throw new RemoteError('quickLauncher/invalid-text', 'prompt file text must be a string', {})
-    }
-    const root = this.root()
-    const file = path.join(root, name)
     try {
-      await mkdir(root, { recursive: true })
-      await writeFile(file, text, 'utf8')
-      return { name }
+      return await writePromptFile(this.root(), name, text)
     } catch (error) {
-      throw fileError(error)
+      throw toRemoteError(error)
     }
   }
 
   /** Delete one prompt file. */
   async removeFile(name) {
-    assertFileName(name)
     try {
-      await rm(path.join(this.root(), name))
-      return { name }
+      return await removePromptFile(this.root(), name)
     } catch (error) {
-      throw fileError(error)
+      throw toRemoteError(error)
     }
   }
 }
